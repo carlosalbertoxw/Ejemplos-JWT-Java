@@ -23,7 +23,7 @@
         <spotless.version>3.12.0</spotless.version>
         <palantir-java-format.version>2.103.0</palantir-java-format.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <vaadin.version>25.3.6</vaadin.version>
+        <vaadin.version>25.3.7</vaadin.version>
     </properties>
 
     <modules>
