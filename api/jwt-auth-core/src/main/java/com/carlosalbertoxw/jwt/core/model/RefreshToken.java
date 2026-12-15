@@ -1,7 +1,7 @@
 package com.carlosalbertoxw.jwt.core.model;
 
 import java.time.Instant;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Refresh token persistido en el servidor y revocable. El store lo indexa por el
@@ -12,7 +12,8 @@ public class RefreshToken {
 
     private final long userId;
     private final Instant expiresAt;
-    private final AtomicBoolean active = new AtomicBoolean(true);
+    // null mientras el token esta activo; al revocarlo guarda el motivo.
+    private final AtomicReference<RevocationReason> revocation = new AtomicReference<>();
 
     public RefreshToken(long userId, Instant expiresAt) {
         this.userId = userId;
@@ -24,7 +25,12 @@ public class RefreshToken {
     }
 
     public boolean isActive() {
-        return active.get();
+        return revocation.get() == null;
+    }
+
+    /** Motivo de la revocacion, o null si el token sigue activo. */
+    public RevocationReason getRevocationReason() {
+        return revocation.get();
     }
 
     public boolean isExpired(Instant now) {
@@ -39,10 +45,14 @@ public class RefreshToken {
      * comprobacion y recibirian un par valido cada una.
      */
     public boolean consume(Instant now) {
-        return !isExpired(now) && active.compareAndSet(true, false);
+        return !isExpired(now) && revocation.compareAndSet(null, RevocationReason.ROTATED);
     }
 
-    public void revoke() {
-        active.set(false);
+    /**
+     * Revoca el token si seguia activo. Si ya estaba revocado conserva el motivo
+     * original: un token rotado (quiza robado) no se "limpia" pasandolo por el logout.
+     */
+    public void revoke(RevocationReason reason) {
+        revocation.compareAndSet(null, reason);
     }
 }

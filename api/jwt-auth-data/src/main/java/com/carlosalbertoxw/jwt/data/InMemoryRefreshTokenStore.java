@@ -1,6 +1,7 @@
 package com.carlosalbertoxw.jwt.data;
 
 import com.carlosalbertoxw.jwt.core.model.RefreshToken;
+import com.carlosalbertoxw.jwt.core.model.RevocationReason;
 import com.carlosalbertoxw.jwt.core.store.RefreshTokenStore;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -31,7 +32,9 @@ public class InMemoryRefreshTokenStore implements RefreshTokenStore {
 
     @Override
     public void revokeAllForUser(long userId) {
-        tokens.values().stream().filter(t -> t.getUserId() == userId).forEach(RefreshToken::revoke);
+        tokens.values().stream()
+                .filter(t -> t.getUserId() == userId)
+                .forEach(t -> t.revoke(RevocationReason.REUSE_DETECTED));
     }
 
     @Override

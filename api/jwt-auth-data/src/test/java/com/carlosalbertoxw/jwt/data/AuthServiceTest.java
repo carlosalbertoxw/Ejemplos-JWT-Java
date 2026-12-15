@@ -86,8 +86,23 @@ class AuthServiceTest {
 
         authService.logout(phone.refreshToken());
 
-        assertDoesNotThrow(() -> authService.refresh(laptop.refreshToken()));
+        // Reusar el token cerrado con logout falla, pero no se trata como robo:
+        // no es un token rotado, asi que la otra sesion sigue activa.
         assertThrows(AuthException.class, () -> authService.refresh(phone.refreshToken()));
+        assertDoesNotThrow(() -> authService.refresh(laptop.refreshToken()));
+    }
+
+    @Test
+    void aRotatedTokenIsNotLaunderedThroughLogout() {
+        TokenPair first = authService.login("user", "User123!");
+        TokenPair second = authService.refresh(first.refreshToken());
+
+        // El logout de un token ya rotado no cambia su motivo de revocacion...
+        authService.logout(first.refreshToken());
+
+        // ...asi que reusarlo sigue revocando toda la familia.
+        assertThrows(AuthException.class, () -> authService.refresh(first.refreshToken()));
+        assertThrows(AuthException.class, () -> authService.refresh(second.refreshToken()));
     }
 
     @Test

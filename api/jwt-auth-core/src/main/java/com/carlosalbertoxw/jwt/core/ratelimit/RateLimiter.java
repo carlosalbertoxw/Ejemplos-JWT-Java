@@ -4,14 +4,20 @@ import com.carlosalbertoxw.jwt.core.store.AttemptStore;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 /**
  * Limite de intentos con ventana deslizante (proteccion anti fuerza bruta).
  *
- * <p>Solo se registran los intentos FALLIDOS: tras {@code maxAttempts} fallos dentro
- * de la ventana, la clave queda bloqueada hasta que el fallo mas antiguo salga de
- * ella. La clave agrupa los intentos, p. ej. {@code login:user:<usuario>} o
+ * <p>Solo cuentan los intentos FALLIDOS: tras {@code maxAttempts} fallos dentro de
+ * la ventana, la clave queda bloqueada hasta que el mas antiguo salga de ella. La
+ * clave agrupa los intentos, p. ej. {@code login:user:<usuario>} o
  * {@code login:ip:<ip>}.
+ *
+ * <p>Cada intento se reserva ANTES de verificar la contrasena ({@link #tryAcquire}) y
+ * se devuelve si sale bien ({@link #release}). Asi, peticiones simultaneas no pueden
+ * saltarse el limite: cada una ocupa su lugar en el contador mientras se verifica,
+ * en vez de mirar un contador que todavia no se actualizo.
  */
 public class RateLimiter {
 
@@ -27,8 +33,20 @@ public class RateLimiter {
         this.clock = clock;
     }
 
-    public boolean tooManyAttempts(String key) {
-        return attempts.countSince(key, windowStart()) >= maxAttempts;
+    /**
+     * Reserva un intento: devuelve el instante registrado (para {@link #release}),
+     * o vacio si la clave ya agoto sus intentos y hay que responder 429.
+     */
+    public Optional<Instant> tryAcquire(String key) {
+        Instant now = clock.instant();
+        // Mantenimiento oportunista: descartar intentos fuera de la ventana.
+        attempts.purgeBefore(now.minus(window));
+        return attempts.tryAdd(key, now.minus(window), maxAttempts, now) ? Optional.of(now) : Optional.empty();
+    }
+
+    /** Devuelve un intento reservado que termino bien: no cuenta como fallo. */
+    public void release(String key, Instant attempt) {
+        attempts.removeOne(key, attempt);
     }
 
     /** Segundos que faltan para poder reintentar (para el header Retry-After). */
@@ -38,12 +56,6 @@ public class RateLimiter {
                         0,
                         Duration.between(clock.instant(), oldest.plus(window)).toSeconds()))
                 .orElse(0L);
-    }
-
-    public void recordFailure(String key) {
-        attempts.add(key, clock.instant());
-        // Mantenimiento oportunista: descartar intentos fuera de la ventana.
-        attempts.purgeBefore(windowStart());
     }
 
     public void clear(String key) {

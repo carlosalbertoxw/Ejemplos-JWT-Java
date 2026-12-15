@@ -37,11 +37,10 @@ public class WebClientConfig {
             ObjectProvider<AuthApiClient> authApiClientProvider) {
         Supplier<String> currentAccessToken =
                 () -> tokenStoreProvider.getObject().accessToken();
-        // Si refresh() falla lanza una excepcion; el interceptor la trata como "no se pudo".
-        TokenRefresher refresher = () -> {
-            authApiClientProvider.getObject().refresh();
-            return true;
-        };
+        // Si la API rechaza el refresh token, tryRefresh() borra la sesion local y las
+        // vistas llevan al login. Si falla por otra causa (API caida), lanza una
+        // excepcion que el interceptor trata como "no se pudo", sin borrar nada.
+        TokenRefresher refresher = () -> authApiClientProvider.getObject().tryRefresh();
         // Timeouts explicitos: sin ellos, una API colgada dejaria la UI esperando para siempre.
         var requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));

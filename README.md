@@ -32,6 +32,12 @@ de los clientes (web PHP, Android, Blazor) puede usarla.
 > **Vaadin** permite escribir la interfaz en Java puro, con el estado viviendo en el
 > servidor y actualización de la UI en tiempo real.
 
+> **jjwt y Jackson 2.** El núcleo usa jjwt para emitir y validar los tokens, con un filtro
+> propio que deja el mecanismo a la vista. jjwt todavía serializa con Jackson 2
+> (`jjwt-jackson`), mientras que Spring Boot 4 usa Jackson 3, así que la API carga las dos
+> versiones. Es una duplicación conocida y aceptada en este ejemplo: se podrá quitar cuando
+> jjwt admita Jackson 3, o pasando al *resource server* de Spring Security, que no usa jjwt.
+
 ## Estructura del repositorio
 
 Son **dos proyectos independientes**, cada uno con su propio build y su `Dockerfile`:
@@ -120,14 +126,19 @@ docker run -p 8081:8081 -e API_BASE_URL=http://host.docker.internal:8080 jwt-eje
 | GET  | `/api/auth/me` | Sí | Claims del access token |
 | GET  | `/api/products/public` | No | Catálogo público (todos los productos, sin precio) |
 | GET  | `/api/products` | Sí | Catálogo completo con precio |
-| POST | `/api/products` | Sí (Admin) | Crea un producto nuevo |
+| POST | `/api/products` | Sí (Admin) | Crea un producto nuevo (precio de 0 a 1 000 000 000) |
 | POST | `/api/auth/register` | No | Registra un usuario con rol User (extensión de este ejemplo; 409 si ya existe) |
 | GET  | `/health` | No | Liveness (lo usa el healthcheck de Docker) |
 
 El **logout es público**: el refresh token del cuerpo es la credencial, así que el cliente no
-necesita un access token vigente (ni renovarlo) para cerrar sesión. Cada refresh token se
-canjea de forma **atómica**: si dos peticiones lo usan a la vez, solo una obtiene un par nuevo
-y la otra cuenta como reuso (se revocan todas las sesiones del usuario).
+necesita un access token vigente (ni renovarlo) para cerrar sesión. Si alguien vuelve a
+presentar un token cerrado con logout, solo recibe un `401`: las demás sesiones siguen
+activas. Cada refresh token se canjea de forma **atómica**: si dos peticiones lo usan a la
+vez, solo una obtiene un par nuevo y la otra cuenta como reuso (se revocan todas las sesiones
+del usuario).
+
+El **límite de intentos** reserva cada intento antes de verificar la contraseña: aunque lleguen
+muchos logins a la vez contra la misma cuenta, no se verifican más contraseñas que el límite.
 
 En **Swagger UI** (`/swagger-ui.html`) usa el botón **Authorize** y pega tu access token
 (el que devuelve `/api/auth/login`) para probar los endpoints protegidos.
@@ -146,15 +157,17 @@ Con el perfil `prod` Swagger UI y `/v3/api-docs` quedan desactivados.
 > propio (≥ 32 bytes): con ese perfil la API **no arranca** sin él (ver `CoreBeansConfig`).
 
 > La app web **refresca el access token automáticamente**: ante un `401` reintenta una vez usando
-> el *refresh token* (ver `TokenRefreshInterceptor`), de forma transparente para el usuario. Al
-> iniciar sesión regenera el ID de la sesión de Vaadin (evita la fijación de sesión), y los tokens
-> viven solo en esa sesión del servidor: nunca llegan al navegador.
+> el *refresh token* (ver `TokenRefreshInterceptor`), de forma transparente para el usuario. Si la
+> API rechaza el refresh token, la sesión local se cierra y la web vuelve al login; si la API solo
+> falló un momento, la sesión se conserva. Al iniciar sesión regenera el ID de la sesión de Vaadin
+> (evita la fijación de sesión), y los tokens viven solo en esa sesión del servidor: nunca llegan
+> al navegador.
 
 ## Pruebas
 
 ```bash
 cd api && mvn verify    # núcleo, stores, rate limiting y flujo HTTP completo (MockMvc)
-cd web && mvn verify    # cliente HTTP: 401 → refresh → reintento y logout (MockRestServiceServer)
+cd web && mvn verify    # cliente HTTP: 401 → refresh → reintento, refresh rechazado o API caída, y logout (MockRestServiceServer)
 ```
 
 `mvn verify` también falla ante advertencias del compilador (`-Xlint:all`) y ante código sin
@@ -167,7 +180,11 @@ cd web && mvn spotless:apply
 ```
 
 En CI (GitHub Actions) corren además CodeQL y una prueba de humo contra el stack de Docker
-([`scripts/smoke.sh`](scripts/smoke.sh)).
+([`scripts/smoke.sh`](scripts/smoke.sh)), la misma en las tres APIs del contrato común.
+
+Dependabot propone cada semana las actualizaciones; las de parche y menores se fusionan solas
+cuando pasan los checks que exige `master` (build de API y web, Docker con la prueba de humo y
+CodeQL), y un workflow diario borra sus ramas ya fusionadas.
 
 > Los nombres de usuario no distinguen mayúsculas (como en el ejemplo .NET): `Admin` y `admin`
 > son la misma cuenta, así que no se puede registrar una cuenta que se confunda con otra.

@@ -2,6 +2,7 @@ package com.carlosalbertoxw.jwt.client;
 
 import com.carlosalbertoxw.jwt.client.dto.AuthResult;
 import java.util.Map;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -36,6 +37,22 @@ public class AuthApiClient {
                 .body(AuthResult.class);
         tokenStore.set(result);
         return result;
+    }
+
+    /**
+     * Renueva el par si puede. Solo un 400 o un 401 significan que el refresh token
+     * ya no sirve (invalido, expirado o revocado): entonces la sesion murio, se
+     * borra el estado local y devuelve false. Ante otros errores (API caida, 429,
+     * 5xx) la sesion se conserva y la excepcion se propaga, para reintentar despues.
+     */
+    public boolean tryRefresh() {
+        try {
+            refresh();
+            return true;
+        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.BadRequest ex) {
+            tokenStore.clear();
+            return false;
+        }
     }
 
     /**
