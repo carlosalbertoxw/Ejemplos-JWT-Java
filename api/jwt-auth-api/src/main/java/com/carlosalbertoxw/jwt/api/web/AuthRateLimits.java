@@ -1,6 +1,7 @@
 package com.carlosalbertoxw.jwt.api.web;
 
 import com.carlosalbertoxw.jwt.core.ratelimit.RateLimiter;
+import java.time.Instant;
 
 /**
  * Limites de intentos de los endpoints de autenticacion.
@@ -10,10 +11,8 @@ import com.carlosalbertoxw.jwt.core.ratelimit.RateLimiter;
  */
 public record AuthRateLimits(RateLimiter account, RateLimiter ip) {
 
-    /** Lanza TooManyAttemptsException si la clave ya agoto sus intentos. */
-    static void check(RateLimiter limiter, String key) {
-        if (limiter.tooManyAttempts(key)) {
-            throw new TooManyAttemptsException(limiter.retryAfterSeconds(key));
-        }
+    /** Reserva un intento, o lanza TooManyAttemptsException si la clave ya agoto los suyos. */
+    static Instant acquire(RateLimiter limiter, String key) {
+        return limiter.tryAcquire(key).orElseThrow(() -> new TooManyAttemptsException(limiter.retryAfterSeconds(key)));
     }
 }

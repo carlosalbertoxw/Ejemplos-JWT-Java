@@ -2,6 +2,7 @@ package com.carlosalbertoxw.jwt.core.service;
 
 import com.carlosalbertoxw.jwt.core.model.AppUser;
 import com.carlosalbertoxw.jwt.core.model.RefreshToken;
+import com.carlosalbertoxw.jwt.core.model.RevocationReason;
 import com.carlosalbertoxw.jwt.core.model.TokenPair;
 import com.carlosalbertoxw.jwt.core.security.Pbkdf2PasswordHasher;
 import com.carlosalbertoxw.jwt.core.store.RefreshTokenStore;
@@ -66,8 +67,8 @@ public class AuthService {
 
     /**
      * Rota el refresh token: lo canjea de forma atomica y emite un par nuevo.
-     * Si llega un token que ya fue usado, se asume robo y se revocan todas las
-     * sesiones del usuario.
+     * Si llega un token que ya fue rotado, se asume robo y se revocan todas las
+     * sesiones del usuario. Un token cerrado con logout solo se rechaza.
      */
     public TokenPair refresh(String refreshToken) {
         RefreshToken stored = refreshTokenStore
@@ -77,8 +78,11 @@ public class AuthService {
         if (!stored.consume(clock.instant())) {
             // Deteccion de reuso: el token existe pero ya no estaba activo, es decir,
             // alguien presenta un token ya rotado (o dos peticiones lo usaron a la vez).
-            // Se revoca toda la familia para expulsar tambien al atacante.
-            if (!stored.isActive()) {
+            // Se revoca toda la familia para expulsar tambien al atacante. Un token
+            // cerrado con logout lo cerro su dueno a proposito: volver a presentarlo
+            // es un cliente desactualizado o un robo ya inutil, y no justifica cerrar
+            // las demas sesiones.
+            if (!stored.isActive() && stored.getRevocationReason() != RevocationReason.LOGOUT) {
                 refreshTokenStore.revokeAllForUser(stored.getUserId());
                 LOG.warning(() -> "Reuso de refresh token detectado (user_id=" + stored.getUserId()
                         + "): se revocaron todas sus sesiones");
@@ -94,10 +98,11 @@ public class AuthService {
 
     /**
      * Revoca el refresh token enviado: cierra solo esa sesion (las de otros
-     * dispositivos siguen activas). Si no existe, no hace nada.
+     * dispositivos siguen activas, aunque alguien vuelva a presentar este token).
+     * Si no existe, no hace nada.
      */
     public void logout(String refreshToken) {
-        refreshTokenStore.find(refreshToken).ifPresent(RefreshToken::revoke);
+        refreshTokenStore.find(refreshToken).ifPresent(token -> token.revoke(RevocationReason.LOGOUT));
     }
 
     private TokenPair issuePair(AppUser user) {

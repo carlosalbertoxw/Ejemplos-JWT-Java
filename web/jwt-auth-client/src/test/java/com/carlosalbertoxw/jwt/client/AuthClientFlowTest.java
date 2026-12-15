@@ -3,6 +3,7 @@ package com.carlosalbertoxw.jwt.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
@@ -26,8 +27,9 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Flujo del cliente contra una API simulada: renovacion del access token ante
- * un 401 (un solo reintento, sin bucles) y logout que limpia la sesion local
- * aunque la API no responda.
+ * un 401 (un solo reintento, sin bucles), cierre de la sesion local solo cuando la
+ * API rechaza el refresh token, y logout que limpia la sesion aunque la API no
+ * responda.
  */
 class AuthClientFlowTest {
 
@@ -47,10 +49,7 @@ class AuthClientFlowTest {
         AuthApiClient[] authHolder = new AuthApiClient[1];
         RestClient.Builder builder = RestClient.builder()
                 .baseUrl("http://api")
-                .requestInterceptor(new TokenRefreshInterceptor(store::accessToken, () -> {
-                    authHolder[0].refresh();
-                    return true;
-                }));
+                .requestInterceptor(new TokenRefreshInterceptor(store::accessToken, () -> authHolder[0].tryRefresh()));
         api = MockRestServiceServer.bindTo(builder).build();
         rest = builder.build();
         auth = authHolder[0] = new AuthApiClient(rest, store);
@@ -85,6 +84,19 @@ class AuthClientFlowTest {
 
         // Cualquier peticion de mas (un segundo refresh o un reintento) haria fallar verify().
         api.verify();
+        assertFalse(store.isLoggedIn(), "Con el refresh token rechazado la sesion local se cierra");
+    }
+
+    @Test
+    void siLaApiNoRespondeAlRenovarSeConservaLaSesion() {
+        api.expect(requestTo("http://api/api/products")).andRespond(withUnauthorizedRequest());
+        api.expect(requestTo("http://api/api/auth/refresh")).andRespond(withException(new IOException("API caida")));
+
+        assertThrows(HttpClientErrorException.Unauthorized.class, this::getProducts);
+
+        api.verify();
+        assertTrue(store.isLoggedIn(), "Un fallo pasajero no cierra la sesion");
+        assertEquals("r1", store.refreshToken());
     }
 
     @Test

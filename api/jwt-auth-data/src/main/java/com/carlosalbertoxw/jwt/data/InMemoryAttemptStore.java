@@ -8,19 +8,36 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Intentos fallidos de login/refresh en memoria (para el rate limiting). */
+/**
+ * Intentos fallidos de login/refresh en memoria (para el rate limiting).
+ *
+ * <p>Toda modificacion de una clave pasa por {@code compute}, que es atomico por
+ * clave: contar y registrar no se pueden intercalar entre peticiones simultaneas.
+ */
 public class InMemoryAttemptStore implements AttemptStore {
 
     private final Map<String, Queue<Instant>> attempts = new ConcurrentHashMap<>();
 
     @Override
-    public void add(String key, Instant at) {
-        attempts.computeIfAbsent(key, k -> new ConcurrentLinkedQueue<>()).add(at);
+    public boolean tryAdd(String key, Instant since, int max, Instant at) {
+        boolean[] added = {false};
+        attempts.compute(key, (k, queue) -> {
+            Queue<Instant> q = queue == null ? new ConcurrentLinkedQueue<>() : queue;
+            if (q.stream().filter(a -> !a.isBefore(since)).count() < max) {
+                q.add(at);
+                added[0] = true;
+            }
+            return q.isEmpty() ? null : q;
+        });
+        return added[0];
     }
 
     @Override
-    public long countSince(String key, Instant since) {
-        return stream(key).filter(at -> !at.isBefore(since)).count();
+    public void removeOne(String key, Instant at) {
+        attempts.computeIfPresent(key, (k, queue) -> {
+            queue.remove(at);
+            return queue.isEmpty() ? null : queue;
+        });
     }
 
     @Override
@@ -35,8 +52,12 @@ public class InMemoryAttemptStore implements AttemptStore {
 
     @Override
     public void purgeBefore(Instant before) {
-        attempts.values().forEach(queue -> queue.removeIf(at -> at.isBefore(before)));
-        attempts.values().removeIf(Queue::isEmpty);
+        for (String key : attempts.keySet()) {
+            attempts.computeIfPresent(key, (k, queue) -> {
+                queue.removeIf(at -> at.isBefore(before));
+                return queue.isEmpty() ? null : queue;
+            });
+        }
     }
 
     private java.util.stream.Stream<Instant> stream(String key) {

@@ -78,6 +78,12 @@ class AuthFlowIntegrationTest {
                         .header("Authorization", bearer("admin", "Admin123!")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").exists());
+
+        // Mismo rango que las demas APIs del contrato: de 0 a 1 000 000 000.
+        mvc.perform(json(post("/api/products"), "{\"name\":\"Enorme\",\"price\":1e999}")
+                        .header("Authorization", bearer("admin", "Admin123!")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("price debe ser un número entre 0 y 1 000 000 000"));
     }
 
     @Test

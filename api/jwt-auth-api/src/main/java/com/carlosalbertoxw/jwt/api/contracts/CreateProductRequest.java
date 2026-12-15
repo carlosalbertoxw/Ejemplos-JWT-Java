@@ -1,5 +1,6 @@
 package com.carlosalbertoxw.jwt.api.contracts;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,6 +16,10 @@ public record CreateProductRequest(
         @Size(max = 500, message = "description no puede superar los 500 caracteres")
         String description,
 
+        // Mismo rango que las APIs PHP y .NET (contrato comun): sin maximo, un 1e999
+        // seria un BigDecimal valido aqui, pero los clientes que leen el precio como
+        // double no lo podrian representar.
         @NotNull(message = "price es obligatorio")
-        @DecimalMin(value = "0", message = "price debe ser mayor o igual a 0")
+        @DecimalMin(value = "0", message = "price debe ser un número entre 0 y 1 000 000 000")
+        @DecimalMax(value = "1000000000", message = "price debe ser un número entre 0 y 1 000 000 000")
         BigDecimal price) {}

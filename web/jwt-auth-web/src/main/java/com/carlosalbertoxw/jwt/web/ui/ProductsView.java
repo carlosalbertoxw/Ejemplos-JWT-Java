@@ -19,6 +19,7 @@ import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.Route;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Catalogo completo, protegido: solo accesible con sesion iniciada.
@@ -26,6 +27,9 @@ import java.math.BigDecimal;
  */
 @Route("products")
 public class ProductsView extends VerticalLayout implements BeforeEnterObserver {
+
+    /** Precio maximo del contrato comun (la API lo valida igualmente). */
+    private static final BigDecimal MAX_PRICE = new BigDecimal("1000000000");
 
     private final TokenStore tokenStore;
     private final ProductsApiClient productsApiClient;
@@ -37,29 +41,48 @@ public class ProductsView extends VerticalLayout implements BeforeEnterObserver 
         this.authApiClient = authApiClient;
     }
 
-    /** Guard de ruta: si no hay token, redirige a login. */
+    /** Guard de ruta: sin sesion (o si murio al cargar el catalogo), redirige a login. */
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
         if (!tokenStore.isLoggedIn()) {
             event.forwardTo(LoginView.class);
             return;
         }
-        render();
+        List<ProductDto> products = loadProducts();
+        if (!tokenStore.isLoggedIn()) {
+            event.forwardTo(LoginView.class);
+            return;
+        }
+        render(products);
     }
 
-    private void render() {
+    /**
+     * Pide el catalogo completo. Si la API rechazo el refresh token, el cliente ya
+     * borro la sesion: quien llama lo detecta con {@code tokenStore.isLoggedIn()}.
+     * Ante otros errores (API caida) la sesion sigue y solo se avisa.
+     */
+    private List<ProductDto> loadProducts() {
+        try {
+            return productsApiClient.all();
+        } catch (RuntimeException ex) {
+            if (tokenStore.isLoggedIn()) {
+                Notification.show(
+                        "No se pudo cargar el catalogo; intenta de nuevo", 3000, Notification.Position.MIDDLE);
+            } else {
+                Notification.show("La sesion expiro; vuelve a iniciar sesion", 3000, Notification.Position.MIDDLE);
+            }
+            return List.of();
+        }
+    }
+
+    private void render(List<ProductDto> products) {
         removeAll();
 
         Grid<ProductDto> grid = new Grid<>(ProductDto.class, false);
         grid.addColumn(ProductDto::name).setHeader("Producto");
         grid.addColumn(ProductDto::description).setHeader("Descripcion");
         grid.addColumn(p -> p.price() == null ? "" : "$" + p.price()).setHeader("Precio");
-
-        try {
-            grid.setItems(productsApiClient.all());
-        } catch (RuntimeException ex) {
-            Notification.show("No se pudo cargar el catalogo (sesion expirada?)", 3000, Notification.Position.MIDDLE);
-        }
+        grid.setItems(products);
 
         add(buildHeader(), new H2("Catalogo completo"), grid);
         // El formulario de alta solo se muestra al rol Admin (la API lo valida igualmente).
@@ -109,20 +132,33 @@ public class ProductsView extends VerticalLayout implements BeforeEnterObserver 
         BigDecimalField price = new BigDecimalField("Precio");
 
         Button add = new Button("Agregar producto", e -> {
-            if (name.isEmpty() || price.isEmpty() || price.getValue().compareTo(BigDecimal.ZERO) < 0) {
+            if (name.isEmpty()
+                    || price.isEmpty()
+                    || price.getValue().compareTo(BigDecimal.ZERO) < 0
+                    || price.getValue().compareTo(MAX_PRICE) > 0) {
                 Notification.show(
-                        "Escribe un nombre y un precio mayor o igual a cero", 3000, Notification.Position.MIDDLE);
+                        "Escribe un nombre y un precio entre 0 y 1 000 000 000", 3000, Notification.Position.MIDDLE);
                 return;
             }
             try {
                 productsApiClient.create(
                         name.getValue().trim(), description.getValue().trim(), price.getValue());
                 Notification.show("Producto agregado");
-                render();
             } catch (RuntimeException ex) {
-                Notification.show(
-                        "No se pudo agregar el producto (sesion expirada?)", 3000, Notification.Position.MIDDLE);
+                if (!tokenStore.isLoggedIn()) {
+                    Notification.show("La sesion expiro; vuelve a iniciar sesion", 3000, Notification.Position.MIDDLE);
+                    getUI().ifPresent(ui -> ui.navigate(LoginView.class));
+                    return;
+                }
+                Notification.show("No se pudo agregar el producto", 3000, Notification.Position.MIDDLE);
+                return;
             }
+            List<ProductDto> products = loadProducts();
+            if (!tokenStore.isLoggedIn()) {
+                getUI().ifPresent(ui -> ui.navigate(LoginView.class));
+                return;
+            }
+            render(products);
         });
 
         HorizontalLayout fields = new HorizontalLayout(name, description, price, add);
