@@ -11,8 +11,7 @@ import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouterLink;
-import com.vaadin.flow.server.VaadinRequest;
-import com.vaadin.flow.server.VaadinService;
+import com.vaadin.flow.server.VaadinServletRequest;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -31,8 +30,9 @@ public class LoginView extends VerticalLayout {
                 authApiClient.login(username.getValue(), password.getValue());
                 // Nuevo ID de sesion al autenticarse (evita la fijacion de sesion): un
                 // JSESSIONID conocido de antes del login no sirve despues. Los atributos
-                // de la sesion, incluido el TokenStore recien llenado, se conservan.
-                VaadinService.reinitializeSession(VaadinRequest.getCurrent());
+                // de la sesion, incluido el TokenStore recien llenado, se conservan porque
+                // el servlet cambia el ID de la misma sesion en lugar de copiarla a otra.
+                VaadinServletRequest.getCurrent().changeSessionId();
                 getUI().ifPresent(ui -> ui.navigate(ProductsView.class));
             } catch (HttpClientErrorException.TooManyRequests ex) {
                 Notification.show("Demasiados intentos; espera unos minutos", 3000, Notification.Position.MIDDLE);
