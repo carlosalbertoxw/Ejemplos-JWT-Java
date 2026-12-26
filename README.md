@@ -38,6 +38,15 @@ de los clientes (web PHP, Android, Blazor) puede usarla.
 > versiones. Es una duplicación conocida y aceptada en este ejemplo: se podrá quitar cuando
 > jjwt admita Jackson 3, o pasando al *resource server* de Spring Security, que no usa jjwt.
 
+> **Alerta abierta de jjwt (GHSA-j78m-9g88-c867).** Dependabot marca `jjwt-impl` con severidad
+> alta: un JWE comprimido puede agotar la memoria al descomprimirse. Afecta a todas las versiones
+> hasta la 0.13.0, la más reciente al 2026-12-25, así que **todavía no hay versión corregida**.
+> Este ejemplo no usa JWE: `TokenService` solo valida tokens firmados (`verifyWith` y
+> `parseSignedClaims`) y no configura ninguna clave de descifrado, por lo que un JWE se rechaza
+> antes de descomprimirlo. La alerta se deja abierta como recordatorio: cuando salga una versión
+> corregida, se sube `jjwt.version` en `api/pom.xml`. Mientras tanto, no hay que agregar
+> `decryptWith` ni aceptar JWE.
+
 ## Estructura del repositorio
 
 Son **dos proyectos independientes**, cada uno con su propio build y su `Dockerfile`:

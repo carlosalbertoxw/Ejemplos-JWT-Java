@@ -20,7 +20,7 @@ nbtarget/
 #Vaadin (frontend generado)
 node_modules/
 frontend/generated/
-src/main/frontend/generated/
+**/src/main/frontend/generated/
 vite.generated.ts
 package-lock.json
 tsconfig.json
